@@ -30,6 +30,11 @@ class RoborockCloud extends IPSModuleStrict
     private const LOCAL_HOST_LIFETIME = 43200;
     private const HOME_DATA_MIN_INTERVAL = 60;
     private const CLOUD_RECONNECT_INTERVAL = 300;
+    // Consecutive timeouts until the session is renewed; before that the topics are subscribed again
+    private const CLOUD_TIMEOUTS_RECONNECT = 3;
+    private const RESUBSCRIBE_MIN_INTERVAL = 60;
+    // Subscribe again regularly, so a lost subscription does not stop the delivery for hours
+    private const RESUBSCRIBE_INTERVAL = 1800;
 
     // Connection state of the cloud for the children
     private const CLOUD_DISCONNECTED = 0;
@@ -499,13 +504,15 @@ class RoborockCloud extends IPSModuleStrict
                     return json_encode($result + ['cloud' => $this->GetCloudState(), 'local' => $this->localReachable]);
                 case 'GetConnection':
                     return json_encode(['cloud' => $this->GetCloudState()]);
-                case 'GetMap':
-                    // Maps are only delivered via MQTT; the result is the gzip compressed map as base64
+                case 'RequestMap':
+                    // Maps are only delivered via MQTT. The request returns at once, the map is pushed to the
+                    // vacuum when it arrives (no thread waits for it).
                     $device = $this->FindDevice((string) $data['DUID']);
                     if ($device === null) {
                         throw new Exception('Unknown device');
                     }
-                    return json_encode($this->CloudRpc((string) $data['DUID'], $device['localKey'], 'get_map_v1', [], true));
+                    $this->PublishRpc((string) $data['DUID'], $device['localKey'], 'get_map_v1', []);
+                    return json_encode(['result' => 'requested', 'cloud' => $this->GetCloudState()]);
                 case 'GetRoutines':
                     $response = $this->HawkRequest($this->RequireUserData(), '/user/scene/device/' . rawurlencode((string) $data['DUID']));
                     if (!($response['success'] ?? false)) {
@@ -596,6 +603,7 @@ class RoborockCloud extends IPSModuleStrict
             $topics[] = $this->GetMqttTopic($userData, 'o', $device['duid']);
         }
         if (count($topics) > 0) {
+            $this->SetBuffer('SubscribeTime', (string) time());
             $this->MqttSend(RoborockProtocol::MqttSubscribe(random_int(1, 65535), $topics));
         }
     }
@@ -621,6 +629,10 @@ class RoborockCloud extends IPSModuleStrict
             $this->SetMqttConnected(false);
             $this->MqttSend(RoborockProtocol::MqttDisconnect());
             return;
+        }
+        if (time() - (int) $this->GetBuffer('SubscribeTime') >= self::RESUBSCRIBE_INTERVAL) {
+            $this->SendDebug('MQTT', 'Subscribing again (regular renewal)', 0);
+            $this->MqttSubscribe();
         }
         $this->MqttSend(RoborockProtocol::MqttPing());
     }
@@ -674,7 +686,7 @@ class RoborockCloud extends IPSModuleStrict
             }
             $plain = RoborockProtocol::DecryptV1($frame['payload'], $frame['timestamp'], $device['localKey']);
             if ($frame['protocol'] === RoborockProtocol::PROTOCOL_MAP_RESPONSE) {
-                $this->HandleMapResponse($plain);
+                $this->HandleMapResponse($DUID, $plain);
                 return;
             }
         } catch (Exception $e) {
@@ -699,7 +711,7 @@ class RoborockCloud extends IPSModuleStrict
     /**
      * Map response (protocol 301): endpoint(8) unknown(8) request id(uint16 LE) unknown(6), then AES-CBC with the session nonce.
      */
-    private function HandleMapResponse(string $Payload): void
+    private function HandleMapResponse(string $DUID, string $Payload): void
     {
         $userData = $this->GetUserData();
         if ($userData === null || strlen($Payload) < 24) {
@@ -716,7 +728,14 @@ class RoborockCloud extends IPSModuleStrict
             return;
         }
         $this->SendDebug('Map', sprintf('Request %d, %d bytes', $requestID, strlen($gzip)), 0);
-        $this->StoreRpcResponse('map' . $requestID, ['map' => base64_encode($gzip)]);
+        // A map shows that the delivery works
+        $this->SetBuffer('CloudTimeouts', '0');
+        $this->SendDataToChildren(json_encode([
+            'DataID' => self::DATA_TO_CHILDREN,
+            'DUID'   => $DUID,
+            'Type'   => 'map',
+            'Data'   => base64_encode($gzip)
+        ]));
     }
 
     private function GetEndpoint(array $UserData): string
@@ -813,7 +832,26 @@ class RoborockCloud extends IPSModuleStrict
         }
     }
 
-    private function CloudRpc(string $DUID, string $LocalKey, string $Method, mixed $Params, bool $MapResponse = false): array
+    private function CloudRpc(string $DUID, string $LocalKey, string $Method, mixed $Params): array
+    {
+        $requestID = $this->PublishRpc($DUID, $LocalKey, $Method, $Params);
+        $deadline = microtime(true) + self::RPC_TIMEOUT;
+        while (microtime(true) < $deadline) {
+            $response = $this->TakeRpcResponse((string) $requestID);
+            if ($response !== null) {
+                $this->SetBuffer('CloudTimeouts', '0');
+                return $response;
+            }
+            IPS_Sleep(50);
+        }
+        $this->HandleCloudTimeout();
+        throw new Exception('Timeout waiting for the cloud response to ' . $Method);
+    }
+
+    /**
+     * Sends a V1 command via MQTT and returns its request ID without waiting for the response.
+     */
+    private function PublishRpc(string $DUID, string $LocalKey, string $Method, mixed $Params): int
     {
         $userData = $this->GetUserData();
         if ($userData === null) {
@@ -833,32 +871,31 @@ class RoborockCloud extends IPSModuleStrict
 
         $this->SendDebug('Cloud ' . $DUID, $Method . ' ' . json_encode($Params), 0);
         $this->MqttSend(RoborockProtocol::MqttPublish($this->GetMqttTopic($userData, 'i', $DUID), RoborockProtocol::BuildFrame($frame, $payload)));
-
-        $deadline = microtime(true) + ($MapResponse ? 2 * self::RPC_TIMEOUT : self::RPC_TIMEOUT);
-        while (microtime(true) < $deadline) {
-            $response = $this->TakeRpcResponse(($MapResponse ? 'map' : '') . $requestID);
-            if ($response !== null) {
-                $this->SetBuffer('CloudTimeouts', '0');
-                return $response;
-            }
-            IPS_Sleep(50);
-        }
-        $this->HandleCloudTimeout();
-        throw new Exception('Timeout waiting for the cloud response to ' . $Method);
+        return $requestID;
     }
 
     /**
-     * The broker sometimes keeps the connection open but stops delivering messages for hours.
-     * A new session (DISCONNECT, the socket reconnects) fixes this.
+     * The broker sometimes keeps the connection open (pings are answered) but stops delivering messages.
+     * First the topics are subscribed again on the running connection. Only after repeated timeouts a new session
+     * is started (DISCONNECT): the broker then closes the connection and the client socket reconnects by itself,
+     * which the module must not do (store guidelines).
      */
     private function HandleCloudTimeout(): void
     {
-        $this->SetBuffer('CloudTimeouts', (string) ((int) $this->GetBuffer('CloudTimeouts') + 1));
+        $timeouts = (int) $this->GetBuffer('CloudTimeouts') + 1;
+        $this->SetBuffer('CloudTimeouts', (string) $timeouts);
+        if ($timeouts < self::CLOUD_TIMEOUTS_RECONNECT) {
+            if (time() - (int) $this->GetBuffer('SubscribeTime') >= self::RESUBSCRIBE_MIN_INTERVAL) {
+                $this->SendDebug('MQTT', 'No response, subscribing again', 0);
+                $this->MqttSubscribe();
+            }
+            return;
+        }
         if (time() - (int) $this->GetBuffer('CloudReconnectTime') < self::CLOUD_RECONNECT_INTERVAL) {
             return;
         }
         $this->SetBuffer('CloudReconnectTime', (string) time());
-        $this->SendDebug('MQTT', 'Cloud does not respond, starting a new session', 0);
+        $this->SendDebug('MQTT', sprintf('No response %d times in a row, starting a new session', $timeouts), 0);
         $this->MqttSend(RoborockProtocol::MqttDisconnect());
         $this->SetMqttConnected(false);
     }

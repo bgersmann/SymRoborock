@@ -1,5 +1,22 @@
 # Changelog
 
+## Unveröffentlicht
+
+**Behoben:**
+
+- Ein einzelner ausbleibender Kartenabruf setzte die ganze Cloud-Sitzung zurück. Danach war die Cloud etwa eine Minute
+  getrennt, und der Client Socket schrieb jedes Mal eine Warnung ins Log.
+- Der Kartenabruf belegte bis zu 20 Sekunden einen PHP-Thread (Update dauerte entsprechend lange).
+
+**Geändert:**
+
+- Karten werden nur noch angefordert. Die Cloud-Instanz schickt die Karte an den Saugroboter, sobald sie eintrifft; kein Thread
+  wartet mehr darauf. Ausbleibende Karten haben keinen Einfluss mehr auf die Cloud-Verbindung.
+- Antwortet die Cloud nicht, werden die Themen zuerst erneut abonniert. Erst nach drei ausbleibenden Antworten in Folge wird die
+  Sitzung neu aufgebaut (höchstens alle 5 Minuten).
+- Die Themen werden zusätzlich alle 30 Minuten vorbeugend neu abonniert, ohne die Verbindung zu trennen.
+- `RRV_UpdateMap` fordert die Karte an und kehrt sofort zurück.
+
 ## Version 1.2.1 (2026-11-18)
 
 **Geändert:**

@@ -529,21 +529,30 @@ class RoborockVacuum extends IPSModuleStrict
     }
 
     /**
-     * Reads the map from the robot and stores it as image.
+     * Requests the map from the robot. It arrives a moment later via the cloud instance (see ReceiveData),
+     * so no thread waits for it.
      */
     public function UpdateMap(): bool
     {
-        $response = json_decode($this->SendToCloud(['Command' => 'GetMap', 'DUID' => $this->ReadPropertyString('DUID')]), true);
+        $response = json_decode($this->SendToCloud(['Command' => 'RequestMap', 'DUID' => $this->ReadPropertyString('DUID')]), true);
         if (!is_array($response) || isset($response['error'])) {
-            throw new Exception((string) ($response['error']['message'] ?? 'The map could not be loaded'));
+            throw new Exception((string) ($response['error']['message'] ?? 'The map could not be requested'));
         }
-        $compressed = base64_decode((string) ($response['map'] ?? ''), true);
+        $this->SetBuffer('MapTime', (string) time());
+        return true;
+    }
+
+    /**
+     * Stores a map received from the cloud instance (gzip compressed, base64) as image and in the tile.
+     */
+    private function ProcessMap(string $Data): void
+    {
+        $compressed = base64_decode($Data, true);
         // Maps are about 10-100 kB, the limit protects against oversized data
         $raw = ($compressed === false) ? false : @gzdecode($compressed, 8 * 1024 * 1024);
         if ($raw === false) {
             throw new Exception('The map could not be decompressed');
         }
-        $this->SetBuffer('MapTime', (string) time());
         $map = RoborockMap::Parse($raw);
         $rooms = json_decode($this->ReadAttributeString('Rooms'), true) ?: [];
         $result = RoborockMap::Render($map, $rooms);
@@ -555,7 +564,6 @@ class RoborockVacuum extends IPSModuleStrict
         $tileMap = ['png' => base64_encode($tile['png']), 'w' => $tile['width'], 'h' => $tile['height'], 'rooms' => (object) $tile['rooms']];
         $this->SetBuffer('TileMap', (string) json_encode($tileMap));
         $this->PushTile($tileMap);
-        return true;
     }
 
     /**
@@ -719,7 +727,16 @@ class RoborockVacuum extends IPSModuleStrict
     public function ReceiveData(string $JSONString): string
     {
         $data = json_decode($JSONString, true);
-        if (($data['DUID'] ?? '') !== $this->ReadPropertyString('DUID') || ($data['Type'] ?? '') !== 'dps') {
+        if (($data['DUID'] ?? '') !== $this->ReadPropertyString('DUID')) {
+            return '';
+        }
+        if (($data['Type'] ?? '') === 'map') {
+            $this->RunSafely('Map', function () use ($data) {
+                $this->ProcessMap((string) ($data['Data'] ?? ''));
+            });
+            return '';
+        }
+        if (($data['Type'] ?? '') !== 'dps') {
             return '';
         }
         $this->SendDebug('Push', json_encode($data['Data']), 0);

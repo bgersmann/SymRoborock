@@ -131,7 +131,7 @@ Liest den Status sofort.
 Liest die Karten und die Räume der aktiven Karte neu ein.
 
 `bool RRV_UpdateMap(int $InstanzID);`
-Liest die Karte sofort neu.
+Fordert die Karte sofort an. Sie wird einen Moment später über die Cloud geliefert und dann gespeichert; die Funktion wartet nicht darauf.
 
 `string RRV_SendCommand(int $InstanzID, string $Methode, string $Parameter);`
 Sendet einen beliebigen Befehl des Roborock-Protokolls und liefert das Ergebnis als JSON, z. B.

@@ -22,7 +22,7 @@ Modul-URL: `https://github.com/bgersmann/SymRoborock`
 - Liest Geräte, Räume und Routinen des Kontos aus der Roborock-Cloud
 - MQTT-Verbindung zur Cloud für Befehle, Statusmeldungen und Karten
 - Lokale Verbindung zu den Saugrobotern (TCP 58867), IP-Adressen werden automatisch ermittelt
-- Erkennt eine Cloud-Verbindung, die nicht mehr antwortet, und baut sie neu auf
+- Erkennt eine Cloud-Verbindung, die nicht mehr antwortet: abonniert zuerst neu und baut die Sitzung erst bei wiederholten Ausfällen neu auf
 
 ### 2. Voraussetzungen
 
@@ -102,4 +102,9 @@ Die Funktionen mit dem Präfix `RRC_UI` werden vom Konfigurationsformular verwen
 
 - Der Roborock-Server beendet MQTT-Verbindungen nach einigen Stunden sowie nachts. Der Client Socket meldet das als Warnung
   *Fehler beim Lesen: End of file* bzw. *Connection reset by peer* und verbindet sich nach etwa einer Minute selbst neu.
-  Befehle laufen in dieser Zeit weiter über die lokale Verbindung.
+  Befehle laufen in dieser Zeit weiter über die lokale Verbindung. Einen vorbeugenden Neuaufbau kann das Modul nicht durchführen:
+  Dafür müsste es den Client Socket schließen und öffnen, was die Store-Richtlinien nicht erlauben.
+- Manchmal bleibt die Verbindung bestehen (der Server antwortet auf Pings), es kommen aber keine Antworten mehr an. Das Modul
+  abonniert die Themen deshalb alle 30 Minuten und nach einer ausbleibenden Antwort erneut. Erst nach drei ausbleibenden
+  Antworten in Folge beendet es die Sitzung (höchstens alle 5 Minuten); die Verbindung wird dann wie oben neu aufgebaut.
+- Karten werden nur angefordert; sie kommen asynchron an, kein Thread wartet auf sie.
