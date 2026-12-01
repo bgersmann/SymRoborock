@@ -1,5 +1,16 @@
 # Changelog
 
+## Unveröffentlicht
+
+**Behoben:**
+
+- Die Karte aktualisierte sich während einer Reinigung nicht mehr, wenn die Cloud-Verbindung zwar bestand (Pings wurden
+  beantwortet), aber keine Nachrichten mehr zustellte. Seit Version 1.2.2 wartet kein Thread mehr auf die Karte, dadurch wurde
+  der Ausfall nicht erkannt: Es wurde weder neu abonniert noch die Sitzung erneuert, und die Cloud-Verbindung zeigte weiter
+  *Verbunden*. Jetzt zählt jede Anfrage, nach der 10 Sekunden lang keine Nachricht ankommt, als ausbleibende Antwort
+  (erneut abonnieren, nach drei Fällen neue Sitzung).
+- Eine vom Server abgelehnte Anmeldung an die Themen (SUBACK) wird erkannt und nach einer Minute wiederholt.
+
 ## Version 1.2.2 (2026-11-28)
 
 **Behoben:**

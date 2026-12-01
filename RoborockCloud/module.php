@@ -630,6 +630,13 @@ class RoborockCloud extends IPSModuleStrict
             $this->MqttSend(RoborockProtocol::MqttDisconnect());
             return;
         }
+        $pending = $this->GetBuffer('PendingSince');
+        if ($pending !== '' && time() - (int) $pending >= self::RPC_TIMEOUT) {
+            // The broker answers pings, but no message arrived since a request: the delivery has stopped
+            $this->SendDebug('MQTT', sprintf('No message received for %d s after a request', time() - (int) $pending), 0);
+            $this->SetBuffer('PendingSince', '');
+            $this->HandleCloudTimeout();
+        }
         if (time() - (int) $this->GetBuffer('SubscribeTime') >= self::RESUBSCRIBE_INTERVAL) {
             $this->SendDebug('MQTT', 'Subscribing again (regular renewal)', 0);
             $this->MqttSubscribe();
@@ -657,6 +664,8 @@ class RoborockCloud extends IPSModuleStrict
                 break;
             case RoborockProtocol::MQTT_PUBLISH:
                 $publish = RoborockProtocol::MqttDecodePublish($Packet);
+                $this->SetBuffer('PendingSince', '');
+                $this->SetBuffer('CloudTimeouts', '0');
                 if ($publish['qos'] === 1) {
                     $this->MqttSend(RoborockProtocol::MqttPubAck($publish['packetID']));
                 }
@@ -664,7 +673,14 @@ class RoborockCloud extends IPSModuleStrict
                 $this->HandleDeviceMessage((string) end($parts), $publish['payload']);
                 break;
             case RoborockProtocol::MQTT_SUBACK:
-                $this->SendDebug('MQTT', 'Subscribed', 0);
+                $codes = substr($Packet['body'], 2);
+                if ($codes === '' || str_contains($codes, "\x80")) {
+                    $this->SendDebug('MQTT', 'Subscription rejected (' . bin2hex($codes) . '), trying again in a minute', 0);
+                    // The regular renewal subscribes again after RESUBSCRIBE_MIN_INTERVAL
+                    $this->SetBuffer('SubscribeTime', (string) (time() - self::RESUBSCRIBE_INTERVAL + self::RESUBSCRIBE_MIN_INTERVAL));
+                } else {
+                    $this->SendDebug('MQTT', 'Subscribed (' . bin2hex($codes) . ')', 0);
+                }
                 break;
             case RoborockProtocol::MQTT_PINGRESP:
                 break;
@@ -754,6 +770,7 @@ class RoborockCloud extends IPSModuleStrict
     private function SetMqttConnected(bool $Connected): void
     {
         $this->SetBuffer('MqttConnected', $Connected ? '1' : '0');
+        $this->SetBuffer('PendingSince', '');
         if ($Connected) {
             $this->SetBuffer('CloudTimeouts', '0');
             $this->SetBuffer('MqttLastRx', (string) time());
@@ -871,6 +888,9 @@ class RoborockCloud extends IPSModuleStrict
 
         $this->SendDebug('Cloud ' . $DUID, $Method . ' ' . json_encode($Params), 0);
         $this->MqttSend(RoborockProtocol::MqttPublish($this->GetMqttTopic($userData, 'i', $DUID), RoborockProtocol::BuildFrame($frame, $payload)));
+        if ($this->GetBuffer('PendingSince') === '') {
+            $this->SetBuffer('PendingSince', (string) time());
+        }
         return $requestID;
     }
 
