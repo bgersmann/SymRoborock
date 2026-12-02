@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## Version 1.2.2 Build 6 (2026-12-02)
 
 **Behoben:**
 
@@ -26,7 +26,7 @@
 - Solange die Cloud nicht antwortet, wartet eine Cloud-Anfrage nur 2 statt 10 Sekunden.
 - Die Cloud-Instanz meldet Änderungen der Cloud-Verbindung sofort an die Saugroboter.
 
-## Version 1.2.2 (2026-11-28)
+## Version 1.2.2 Build 5 (2026-11-28)
 
 **Behoben:**
 
