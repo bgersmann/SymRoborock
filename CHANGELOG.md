@@ -10,6 +10,21 @@
   *Verbunden*. Jetzt zählt jede Anfrage, nach der 10 Sekunden lang keine Nachricht ankommt, als ausbleibende Antwort
   (erneut abonnieren, nach drei Fällen neue Sitzung).
 - Eine vom Server abgelehnte Anmeldung an die Themen (SUBACK) wird erkannt und nach einer Minute wiederholt.
+- Die Cloud stand oft stundenlang auf *Antwortet nicht* (z. B. 274 und 517 Minuten). Der Roborock-Server stellt genau
+  3 Stunden nach dem Verbindungsaufbau keine Nachrichten mehr zu, neu Abonnieren hilft dann nicht. Weil die Cloud im
+  Ruhezustand selten gefragt wurde, kamen die drei Timeouts für einen Neuaufbau erst nach Stunden zusammen.
+- Die Variable *Cloud-Verbindung* blieb nach einer Trennung durch die Gegenstelle bis zum nächsten Befehl auf *Verbunden*.
+
+**Geändert:**
+
+- Die Sitzung wird nach 2 Stunden 50 Minuten vorbeugend erneuert (MQTT-DISCONNECT, danach verbindet der Client Socket neu).
+  Das kostet etwa alle 3 Stunden eine Minute Cloud-Verbindung und eine Warnung *End of file* des Client Socket, statt die
+  Zustellung stundenlang zu verlieren.
+- Bei einer Störung wird die Sitzung spätestens 2 Minuten nach der ersten ausbleibenden Antwort erneuert; bis dahin prüft eine
+  Statusabfrage alle 30 Sekunden, ob wieder Nachrichten ankommen.
+- Kam 10 Minuten lang keine Nachricht, prüft eine Statusabfrage die Zustellung.
+- Solange die Cloud nicht antwortet, wartet eine Cloud-Anfrage nur 2 statt 10 Sekunden.
+- Die Cloud-Instanz meldet Änderungen der Cloud-Verbindung sofort an die Saugroboter.
 
 ## Version 1.2.2 (2026-11-28)
 

@@ -22,7 +22,7 @@ Modul-URL: `https://github.com/bgersmann/SymRoborock`
 - Liest Geräte, Räume und Routinen des Kontos aus der Roborock-Cloud
 - MQTT-Verbindung zur Cloud für Befehle, Statusmeldungen und Karten
 - Lokale Verbindung zu den Saugrobotern (TCP 58867), IP-Adressen werden automatisch ermittelt
-- Erkennt eine Cloud-Verbindung, die nicht mehr antwortet: abonniert zuerst neu und baut die Sitzung erst bei wiederholten Ausfällen neu auf
+- Erneuert die Cloud-Sitzung vorbeugend, bevor der Server die Zustellung einstellt, und erkennt eine Verbindung, die nicht mehr antwortet
 
 ### 2. Voraussetzungen
 
@@ -100,11 +100,18 @@ Die Funktionen mit dem Präfix `RRC_UI` werden vom Konfigurationsformular verwen
 
 **Verbindungsabbrüche**
 
-- Der Roborock-Server beendet MQTT-Verbindungen nach einigen Stunden sowie nachts. Der Client Socket meldet das als Warnung
-  *Fehler beim Lesen: End of file* bzw. *Connection reset by peer* und verbindet sich nach etwa einer Minute selbst neu.
-  Befehle laufen in dieser Zeit weiter über die lokale Verbindung. Einen vorbeugenden Neuaufbau kann das Modul nicht durchführen:
-  Dafür müsste es den Client Socket schließen und öffnen, was die Store-Richtlinien nicht erlauben.
-- Manchmal bleibt die Verbindung bestehen (der Server antwortet auf Pings), es kommen aber keine Antworten mehr an. Das Modul
-  abonniert die Themen deshalb alle 30 Minuten und nach einer ausbleibenden Antwort erneut. Erst nach drei ausbleibenden
-  Antworten in Folge beendet es die Sitzung (höchstens alle 5 Minuten); die Verbindung wird dann wie oben neu aufgebaut.
+- Der Roborock-Server stellt etwa 3 Stunden nach dem Verbindungsaufbau keine Nachrichten mehr zu, obwohl die Verbindung
+  bestehen bleibt. Das Modul beendet die Sitzung deshalb nach 2 Stunden 50 Minuten selbst (MQTT-DISCONNECT). Der Server trennt
+  daraufhin die Verbindung, und der Client Socket verbindet sich nach etwa einer Minute neu. Befehle laufen in dieser Zeit über
+  die lokale Verbindung weiter.
+- Jede Trennung durch den Server meldet der Client Socket als Warnung *Fehler beim Lesen: End of file* bzw.
+  *Connection reset by peer*: etwa alle 3 Stunden durch den Neuaufbau, nachts durch den Server bzw. die Zwangstrennung des
+  Internetanschlusses und einmal beim Laden eines Modul-Updates. Vermeiden ließe sich die Warnung nur, wenn das Modul den
+  Client Socket selbst schließt und öffnet; das erlauben die Store-Richtlinien nicht.
+- Kommt nach einer Anfrage 10 Sekunden lang keine Nachricht, gilt die Cloud als *Antwortet nicht*. Das Modul abonniert dann neu
+  und prüft alle 30 Sekunden mit einer Statusabfrage, ob wieder Nachrichten ankommen. Bleibt es dabei, beendet es die Sitzung nach
+  drei ausbleibenden Antworten bzw. spätestens 2 Minuten nach der ersten (höchstens alle 5 Minuten).
+- Kam 10 Minuten lang keine Nachricht, prüft eine Statusabfrage, ob die Zustellung noch funktioniert.
+- Solange die Cloud nicht antwortet, wartet eine Anfrage nur 2 statt 10 Sekunden.
+- Änderungen der Cloud-Verbindung erscheinen sofort in der Variable *Cloud-Verbindung* der Saugroboter.
 - Karten werden nur angefordert; sie kommen asynchron an, kein Thread wartet auf sie.

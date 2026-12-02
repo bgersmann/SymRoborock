@@ -736,6 +736,15 @@ class RoborockVacuum extends IPSModuleStrict
             });
             return '';
         }
+        if (($data['Type'] ?? '') === 'cloud') {
+            // The cloud instance reports changes of the connection at once
+            $state = (int) ($data['State'] ?? 0);
+            if ($this->GetValue('CloudConnection') !== $state) {
+                $this->SetValue('CloudConnection', $state);
+                $this->PushTile();
+            }
+            return '';
+        }
         if (($data['Type'] ?? '') !== 'dps') {
             return '';
         }

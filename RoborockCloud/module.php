@@ -32,6 +32,14 @@ class RoborockCloud extends IPSModuleStrict
     private const CLOUD_RECONNECT_INTERVAL = 300;
     // Consecutive timeouts until the session is renewed; before that the topics are subscribed again
     private const CLOUD_TIMEOUTS_RECONNECT = 3;
+    // ... or at the latest this many seconds after the first timeout
+    private const CLOUD_RECONNECT_AFTER = 120;
+    // The broker stops delivering messages about 3 hours after the connect: the session is renewed before
+    private const SESSION_RENEW_INTERVAL = 10200;
+    // Without any message for this long, a request checks whether the delivery still works
+    private const PROBE_INTERVAL = 600;
+    // Waiting time of a request while the cloud does not respond
+    private const RPC_TIMEOUT_NOT_RESPONDING = 2;
     private const RESUBSCRIBE_MIN_INTERVAL = 60;
     // Subscribe again regularly, so a lost subscription does not stop the delivery for hours
     private const RESUBSCRIBE_INTERVAL = 1800;
@@ -630,12 +638,26 @@ class RoborockCloud extends IPSModuleStrict
             $this->MqttSend(RoborockProtocol::MqttDisconnect());
             return;
         }
+        if (time() - (int) $this->GetBuffer('SessionStart') >= self::SESSION_RENEW_INTERVAL) {
+            // A DISCONNECT is data flow; the broker then closes the connection and the client socket reconnects by itself
+            $this->SendDebug('MQTT', 'Renewing the session before the broker stops delivering', 0);
+            $this->RenewSession();
+            return;
+        }
         $pending = $this->GetBuffer('PendingSince');
         if ($pending !== '' && time() - (int) $pending >= self::RPC_TIMEOUT) {
             // The broker answers pings, but no message arrived since a request: the delivery has stopped
             $this->SendDebug('MQTT', sprintf('No message received for %d s after a request', time() - (int) $pending), 0);
             $this->SetBuffer('PendingSince', '');
             $this->HandleCloudTimeout();
+            if ($this->GetBuffer('MqttConnected') !== '1') {
+                return;
+            }
+        }
+        // Check the delivery while it is in doubt, and if nothing arrived for a while
+        if ($this->GetBuffer('PendingSince') === ''
+            && ((int) $this->GetBuffer('CloudTimeouts') > 0 || time() - (int) $this->GetBuffer('LastMessage') >= self::PROBE_INTERVAL)) {
+            $this->SendProbe();
         }
         if (time() - (int) $this->GetBuffer('SubscribeTime') >= self::RESUBSCRIBE_INTERVAL) {
             $this->SendDebug('MQTT', 'Subscribing again (regular renewal)', 0);
@@ -665,7 +687,12 @@ class RoborockCloud extends IPSModuleStrict
             case RoborockProtocol::MQTT_PUBLISH:
                 $publish = RoborockProtocol::MqttDecodePublish($Packet);
                 $this->SetBuffer('PendingSince', '');
-                $this->SetBuffer('CloudTimeouts', '0');
+                $this->SetBuffer('LastMessage', (string) time());
+                if ((int) $this->GetBuffer('CloudTimeouts') > 0) {
+                    $this->SetBuffer('CloudTimeouts', '0');
+                    $this->SetBuffer('FirstTimeout', '');
+                    $this->NotifyCloudState();
+                }
                 if ($publish['qos'] === 1) {
                     $this->MqttSend(RoborockProtocol::MqttPubAck($publish['packetID']));
                 }
@@ -744,8 +771,6 @@ class RoborockCloud extends IPSModuleStrict
             return;
         }
         $this->SendDebug('Map', sprintf('Request %d, %d bytes', $requestID, strlen($gzip)), 0);
-        // A map shows that the delivery works
-        $this->SetBuffer('CloudTimeouts', '0');
         $this->SendDataToChildren(json_encode([
             'DataID' => self::DATA_TO_CHILDREN,
             'DUID'   => $DUID,
@@ -773,9 +798,13 @@ class RoborockCloud extends IPSModuleStrict
         $this->SetBuffer('PendingSince', '');
         if ($Connected) {
             $this->SetBuffer('CloudTimeouts', '0');
+            $this->SetBuffer('FirstTimeout', '');
             $this->SetBuffer('MqttLastRx', (string) time());
+            $this->SetBuffer('SessionStart', (string) time());
+            $this->SetBuffer('LastMessage', (string) time());
             $this->SetBuffer('Nonce', bin2hex(random_bytes(16)));
         }
+        $this->NotifyCloudState();
     }
 
     private function GetMqttCredentials(array $UserData): array
@@ -852,11 +881,12 @@ class RoborockCloud extends IPSModuleStrict
     private function CloudRpc(string $DUID, string $LocalKey, string $Method, mixed $Params): array
     {
         $requestID = $this->PublishRpc($DUID, $LocalKey, $Method, $Params);
-        $deadline = microtime(true) + self::RPC_TIMEOUT;
+        // While the cloud does not respond, the request still checks the delivery but does not block a thread for long
+        $timeout = ((int) $this->GetBuffer('CloudTimeouts') > 0) ? self::RPC_TIMEOUT_NOT_RESPONDING : self::RPC_TIMEOUT;
+        $deadline = microtime(true) + $timeout;
         while (microtime(true) < $deadline) {
             $response = $this->TakeRpcResponse((string) $requestID);
             if ($response !== null) {
-                $this->SetBuffer('CloudTimeouts', '0');
                 return $response;
             }
             IPS_Sleep(50);
@@ -904,20 +934,66 @@ class RoborockCloud extends IPSModuleStrict
     {
         $timeouts = (int) $this->GetBuffer('CloudTimeouts') + 1;
         $this->SetBuffer('CloudTimeouts', (string) $timeouts);
-        if ($timeouts < self::CLOUD_TIMEOUTS_RECONNECT) {
-            if (time() - (int) $this->GetBuffer('SubscribeTime') >= self::RESUBSCRIBE_MIN_INTERVAL) {
-                $this->SendDebug('MQTT', 'No response, subscribing again', 0);
-                $this->MqttSubscribe();
-            }
+        if ($this->GetBuffer('FirstTimeout') === '') {
+            $this->SetBuffer('FirstTimeout', (string) time());
+        }
+        $this->NotifyCloudState();
+        $since = time() - (int) $this->GetBuffer('FirstTimeout');
+        $renew = $timeouts >= self::CLOUD_TIMEOUTS_RECONNECT || $since >= self::CLOUD_RECONNECT_AFTER;
+        if ($renew && time() - (int) $this->GetBuffer('CloudReconnectTime') >= self::CLOUD_RECONNECT_INTERVAL) {
+            $this->SendDebug('MQTT', sprintf('No response %d times within %d s, starting a new session', $timeouts, $since), 0);
+            $this->RenewSession();
             return;
         }
-        if (time() - (int) $this->GetBuffer('CloudReconnectTime') < self::CLOUD_RECONNECT_INTERVAL) {
-            return;
+        if (time() - (int) $this->GetBuffer('SubscribeTime') >= self::RESUBSCRIBE_MIN_INTERVAL) {
+            $this->SendDebug('MQTT', 'No response, subscribing again', 0);
+            $this->MqttSubscribe();
         }
+    }
+
+    /**
+     * Ends the MQTT session. The broker then closes the connection and the client socket reconnects by itself
+     * (closing the socket from the module is not allowed by the store guidelines).
+     */
+    private function RenewSession(): void
+    {
         $this->SetBuffer('CloudReconnectTime', (string) time());
-        $this->SendDebug('MQTT', sprintf('No response %d times in a row, starting a new session', $timeouts), 0);
         $this->MqttSend(RoborockProtocol::MqttDisconnect());
         $this->SetMqttConnected(false);
+    }
+
+    /**
+     * Sends a status request via MQTT without waiting; the keep alive notices if no message arrives.
+     */
+    private function SendProbe(): void
+    {
+        foreach ($this->GetDeviceList() as $device) {
+            if ($device['supported']) {
+                $this->SendDebug('MQTT', 'Checking the delivery', 0);
+                $this->PublishRpc($device['duid'], $device['localKey'], 'get_status', []);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Sends a changed cloud state to the vacuum instances at once, not only with the next command.
+     */
+    private function NotifyCloudState(): void
+    {
+        $state = $this->GetCloudState();
+        if ($this->GetBuffer('NotifiedCloudState') === (string) $state) {
+            return;
+        }
+        $this->SetBuffer('NotifiedCloudState', (string) $state);
+        foreach ($this->GetDeviceList() as $device) {
+            $this->SendDataToChildren(json_encode([
+                'DataID' => self::DATA_TO_CHILDREN,
+                'DUID'   => $device['duid'],
+                'Type'   => 'cloud',
+                'State'  => $state
+            ]));
+        }
     }
 
     private function GetCloudState(): int
