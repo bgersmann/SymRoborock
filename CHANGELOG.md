@@ -10,6 +10,8 @@
   deaktiviert. Diese Ausnahme von den Store-Richtlinien ist mit Symcon abgestimmt. Ein MQTT-DISCONNECT wird dabei nicht mehr
   gesendet, weil die Trennung durch den Server sonst dem Schließen zuvorkommen und doch die Warnung auslösen kann.
 - Antwortet der Server nicht mehr auf Pings, wird ebenfalls sofort neu verbunden.
+- Nach einem Modul-Update startet die Roborock Cloud mit einer neuen Verbindung. Bisher meldete sich die neue Instanz auf der
+  noch offenen Verbindung erneut an, der Server trennte daraufhin, und der Client Socket schrieb die Warnung *End of file*.
 
 ## Version 1.2.2 Build 6 (2026-12-02)
 

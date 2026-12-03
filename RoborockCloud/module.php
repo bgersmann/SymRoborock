@@ -66,6 +66,12 @@ class RoborockCloud extends IPSModuleStrict
         $this->RegisterAttributeString('MqttClientID', '');
 
         $this->RegisterTimer('KeepAlive', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'KeepAlive\', 0);');
+
+        // Created while the kernel runs (module update): the open socket may still carry the MQTT session of the
+        // previous instance, whose state is lost. A second CONNECT on it makes the broker close the connection.
+        if (IPS_GetKernelRunlevel() === KR_READY) {
+            $this->SetBuffer('ReconnectParent', '1');
+        }
     }
 
     public function ApplyChanges(): void
@@ -94,6 +100,13 @@ class RoborockCloud extends IPSModuleStrict
         $this->SetSummary($this->MaskEmail($this->ReadAttributeString('Email')));
         $this->SetTimerInterval('KeepAlive', 30 * 1000);
         if ($this->UpdateParentStatus() && $this->HasActiveParent() && $this->GetBuffer('MqttConnected') !== '1') {
+            if ($this->GetBuffer('ReconnectParent') === '1') {
+                // Starts with a new connection instead (see Create and RenewSession)
+                $this->SetBuffer('ReconnectParent', '');
+                if ($this->ReconnectParent()) {
+                    return;
+                }
+            }
             $this->MqttConnect();
         }
     }
