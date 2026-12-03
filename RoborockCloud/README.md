@@ -101,8 +101,8 @@ Die Funktionen mit dem Präfix `RRC_UI` werden vom Konfigurationsformular verwen
 **Verbindungsabbrüche**
 
 - Der Roborock-Server stellt etwa 3 Stunden nach dem Verbindungsaufbau keine Nachrichten mehr zu, obwohl die Verbindung
-  bestehen bleibt. Das Modul beendet die Sitzung deshalb nach 2 Stunden 50 Minuten selbst (MQTT-DISCONNECT) und verbindet den
-  Client Socket sofort neu (schließen und wieder öffnen). Das geschieht ohne Warnung im Log und dauert nur wenige Sekunden.
+  bestehen bleibt. Das Modul beendet die Sitzung deshalb nach 2 Stunden 50 Minuten selbst, indem es den Client Socket schließt und
+  sofort wieder öffnet. Das geschieht ohne Warnung im Log und dauert nur wenige Sekunden.
   Ein vom Benutzer deaktivierter Client Socket wird dabei nicht geöffnet. Dass das Modul dafür den Client Socket ändert, ist
   eine mit Symcon abgestimmte Ausnahme von den Store-Richtlinien.
 - Trennt der Server die Verbindung selbst (z. B. nachts bzw. durch die Zwangstrennung des Internetanschlusses), meldet der

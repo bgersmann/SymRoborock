@@ -7,7 +7,8 @@
 - Beim Erneuern der Sitzung (vorbeugend nach 2 Stunden 50 Minuten oder wenn die Cloud nicht mehr antwortet) schließt und öffnet
   die Roborock Cloud ihren Client Socket jetzt selbst. Die Warnung *Fehler beim Lesen: End of file* entfällt dabei, und die
   Cloud ist nach wenigen Sekunden statt nach etwa einer Minute wieder verbunden. Ein deaktivierter Client Socket bleibt
-  deaktiviert. Diese Ausnahme von den Store-Richtlinien ist mit Symcon abgestimmt.
+  deaktiviert. Diese Ausnahme von den Store-Richtlinien ist mit Symcon abgestimmt. Ein MQTT-DISCONNECT wird dabei nicht mehr
+  gesendet, weil die Trennung durch den Server sonst dem Schließen zuvorkommen und doch die Warnung auslösen kann.
 - Antwortet der Server nicht mehr auf Pings, wird ebenfalls sofort neu verbunden.
 
 ## Version 1.2.2 Build 6 (2026-12-02)

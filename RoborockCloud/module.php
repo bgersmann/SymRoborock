@@ -961,20 +961,25 @@ class RoborockCloud extends IPSModuleStrict
      * logs the warning "Fehler beim Lesen: End of file" and reconnects only after about a minute. Closing and opening
      * the socket here avoids both. Only a socket that is open is reconnected; a socket closed by the user stays
      * closed.
+     *
+     * No DISCONNECT is sent before: the broker answers it by closing the connection, and if its close arrives
+     * before the socket is closed here, the warning appears anyway. Closing the TCP connection ends the session
+     * just as well (clean session, no last will). The DISCONNECT is only sent if the socket cannot be reconnected.
      */
     private function RenewSession(): void
     {
         $this->SetBuffer('CloudReconnectTime', (string) time());
-        $this->MqttSend(RoborockProtocol::MqttDisconnect());
         $this->SetMqttConnected(false);
-        $this->ReconnectParent();
+        if (!$this->ReconnectParent()) {
+            $this->MqttSend(RoborockProtocol::MqttDisconnect());
+        }
     }
 
-    private function ReconnectParent(): void
+    private function ReconnectParent(): bool
     {
         $parent = $this->GetParentID();
         if ($parent === 0 || !IPS_InstanceExists($parent) || !IPS_GetProperty($parent, 'Open')) {
-            return;
+            return false;
         }
         // The status and settings messages of the socket caused by this are ignored for a moment (see MessageSink)
         $this->SetBuffer('ParentReconnect', (string) time());
@@ -988,6 +993,7 @@ class RoborockCloud extends IPSModuleStrict
             $this->MqttConnect();
         }
         // Otherwise the keep alive connects as soon as the socket is active again
+        return true;
     }
 
     /**
