@@ -147,6 +147,10 @@ class RoborockCloud extends IPSModuleStrict
                 if ($SenderID !== $this->GetParentID()) {
                     break;
                 }
+                if (time() - (int) $this->GetBuffer('ParentReconnect') < 10) {
+                    // Caused by ReconnectParent, which already started the new MQTT session
+                    break;
+                }
                 // New connection of the socket: a new MQTT session is required
                 $this->SetMqttConnected(false);
                 $this->SetBuffer('MqttRx', '');
@@ -634,12 +638,10 @@ class RoborockCloud extends IPSModuleStrict
         }
         if (time() - (int) $this->GetBuffer('MqttLastRx') > 2 * self::MQTT_KEEPALIVE) {
             $this->SendDebug('MQTT', 'No response from broker, reconnecting', 0);
-            $this->SetMqttConnected(false);
-            $this->MqttSend(RoborockProtocol::MqttDisconnect());
+            $this->RenewSession();
             return;
         }
         if (time() - (int) $this->GetBuffer('SessionStart') >= self::SESSION_RENEW_INTERVAL) {
-            // A DISCONNECT is data flow; the broker then closes the connection and the client socket reconnects by itself
             $this->SendDebug('MQTT', 'Renewing the session before the broker stops delivering', 0);
             $this->RenewSession();
             return;
@@ -927,8 +929,7 @@ class RoborockCloud extends IPSModuleStrict
     /**
      * The broker sometimes keeps the connection open (pings are answered) but stops delivering messages.
      * First the topics are subscribed again on the running connection. Only after repeated timeouts a new session
-     * is started (DISCONNECT): the broker then closes the connection and the client socket reconnects by itself,
-     * which the module must not do (store guidelines).
+     * is started (see RenewSession).
      */
     private function HandleCloudTimeout(): void
     {
@@ -952,14 +953,41 @@ class RoborockCloud extends IPSModuleStrict
     }
 
     /**
-     * Ends the MQTT session. The broker then closes the connection and the client socket reconnects by itself
-     * (closing the socket from the module is not allowed by the store guidelines).
+     * Ends the MQTT session and reconnects the client socket at once.
+     *
+     * Exception to the store guidelines (no changes to other instances), confirmed by Symcon in the forum: the
+     * Roborock broker stops delivering messages about 3 hours after the connect while it keeps the connection open,
+     * and only a new connection helps. After a DISCONNECT alone the broker closes the connection, the client socket
+     * logs the warning "Fehler beim Lesen: End of file" and reconnects only after about a minute. Closing and opening
+     * the socket here avoids both. Only a socket that is open is reconnected; a socket closed by the user stays
+     * closed.
      */
     private function RenewSession(): void
     {
         $this->SetBuffer('CloudReconnectTime', (string) time());
         $this->MqttSend(RoborockProtocol::MqttDisconnect());
         $this->SetMqttConnected(false);
+        $this->ReconnectParent();
+    }
+
+    private function ReconnectParent(): void
+    {
+        $parent = $this->GetParentID();
+        if ($parent === 0 || !IPS_InstanceExists($parent) || !IPS_GetProperty($parent, 'Open')) {
+            return;
+        }
+        // The status and settings messages of the socket caused by this are ignored for a moment (see MessageSink)
+        $this->SetBuffer('ParentReconnect', (string) time());
+        $this->SendDebug('MQTT', 'Reconnecting the client socket', 0);
+        IPS_SetProperty($parent, 'Open', false);
+        IPS_ApplyChanges($parent);
+        IPS_SetProperty($parent, 'Open', true);
+        IPS_ApplyChanges($parent);
+        $this->SetBuffer('MqttRx', '');
+        if ($this->HasActiveParent()) {
+            $this->MqttConnect();
+        }
+        // Otherwise the keep alive connects as soon as the socket is active again
     }
 
     /**
