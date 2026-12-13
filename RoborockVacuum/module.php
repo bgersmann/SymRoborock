@@ -191,10 +191,17 @@ class RoborockVacuum extends IPSModuleStrict
     private function PushTile(?array $MapImage = null): void
     {
         $state = $this->BuildTileState();
+        // Every update redraws the tile on all devices: an unchanged state is not sent again
+        $json = (string) json_encode($state, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($MapImage === null && $json === $this->GetBuffer('TileSent')) {
+            return;
+        }
+        $this->SetBuffer('TileSent', $json);
         if ($MapImage !== null) {
             $state['mapImg'] = $MapImage;
+            $json = (string) json_encode($state, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         }
-        $this->UpdateVisualizationValue((string) json_encode($state, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+        $this->UpdateVisualizationValue($json);
     }
 
     /**
@@ -221,6 +228,7 @@ class RoborockVacuum extends IPSModuleStrict
         $error = (int) $value('Error', 0);
         $active = in_array($code, self::ACTIVE_STATES, true) || $code > 6300;
         $docked = in_array($code, [8, 14, 22, 23, 25, 100], true);
+        // Role colors of the status dot: cleaning = OK, paused = warning, error = error, idle or docked = neutral
         if ($status === 201) {
             $tileStatus = 'err';
         } elseif ($error !== 0 || in_array($code, [9, 12, 101], true)) {
@@ -228,9 +236,9 @@ class RoborockVacuum extends IPSModuleStrict
         } elseif ($code === 10 || $code === 2) {
             $tileStatus = 'warn';
         } elseif ($active) {
-            $tileStatus = 'active';
-        } else {
             $tileStatus = 'ok';
+        } else {
+            $tileStatus = 'neutral';
         }
         $dockError = (int) $value('DockError', 0);
 

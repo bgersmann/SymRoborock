@@ -3,24 +3,29 @@
 <style>
     :root {
         /* --accent-color, --content-color and --card-color are provided by the HTML-SDK. */
-        --on-accent: #101114;
+        /* Role colors show a state, the accent color shows operation */
         --ok: #19d400;
         --warn: #f5b800;
         --err: #f55143;
-        --muted: rgba(128, 128, 128, .95);
-        --muted: color-mix(in srgb, var(--content-color) 62%, transparent);
-        --track: rgba(128, 128, 128, .22);
-        --track: color-mix(in srgb, var(--content-color) 14%, transparent);
-        --line: rgba(128, 128, 128, .18);
-        --line: color-mix(in srgb, var(--content-color) 10%, transparent);
-        --chipbg: rgba(255, 255, 255, .85);
-        --chipbg: color-mix(in srgb, var(--card-color) 82%, transparent);
-        --warn-text: var(--warn);
-        --warn-text: color-mix(in srgb, var(--warn) 72%, var(--content-color));
-        --err-text: var(--err);
-        --err-text: color-mix(in srgb, var(--err) 85%, var(--content-color));
-        --ok-text: var(--ok);
+        --event: #ff8a00;
+        --neutral: color-mix(in srgb, var(--content-color) 40%, transparent);
+        /* Text in a role color stays readable on light and dark cards */
         --ok-text: color-mix(in srgb, var(--ok) 78%, var(--content-color));
+        --warn-text: color-mix(in srgb, var(--warn) 72%, var(--content-color));
+        --err-text: color-mix(in srgb, var(--err) 85%, var(--content-color));
+        /* Text on the accent color: from the visualization, otherwise computed from the accent color */
+        --on-accent: var(--on-accent-color, var(--on-accent-calc, #101114));
+        --muted: color-mix(in srgb, var(--content-color) 62%, transparent);
+        /* Neutral action: 8 %, hover 14 %; accent tint (not selected): 16 %, hover 22 % */
+        --neutral-bg: color-mix(in srgb, var(--content-color) 8%, transparent);
+        --neutral-hover: color-mix(in srgb, var(--content-color) 14%, transparent);
+        --tint-bg: color-mix(in srgb, var(--accent-color) 16%, transparent);
+        --tint-hover: color-mix(in srgb, var(--accent-color) 22%, transparent);
+        --tint-text: color-mix(in srgb, var(--accent-color) 60%, var(--content-color));
+        /* Opaque tint for the room buttons above the map image */
+        --tint-solid: color-mix(in srgb, var(--accent-color) 16%, var(--card-color));
+        --tint-solid-hover: color-mix(in srgb, var(--accent-color) 22%, var(--card-color));
+        --track: color-mix(in srgb, var(--content-color) 14%, transparent);
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; overflow: hidden; }
@@ -29,8 +34,8 @@
     .hid { display: none !important; }
     .narrow .wide-only { display: none !important; }
 
-    .panel { display: flex; flex-direction: column; gap: .6em; min-width: 0; min-height: 0; overflow: hidden; flex: 1 1 auto; }
-    .split { display: flex; flex-direction: column; gap: .8em; height: 100%; min-height: 0; }
+    .panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow: hidden; flex: 1 1 auto; }
+    .split { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
     .split.wide { flex-direction: row; }
     .split .mapbox { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
     .split.wide .panel { flex: 0 0 min(42%, 300px); }
@@ -38,77 +43,87 @@
     /* Stacked: the map keeps a useful size, the panel hides details instead */
     .split:not(.wide) .mapbox { min-height: 35%; }
 
-    .head { display: flex; align-items: center; gap: .7em; min-width: 0; padding-right: 1.6em; flex: none; }
-    .ic { position: relative; font-size: 1.3em; width: 1.3em; text-align: center; flex: none; line-height: 1; }
+    /* Head: icon with status dot, name and state */
+    .head { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 22px; flex: none; }
+    .ic { position: relative; font-size: 18px; width: 22px; text-align: center; flex: none; line-height: 1; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
-    .ic .dot { position: absolute; right: -4px; bottom: -3px; box-shadow: 0 0 0 2px var(--card-color); }
-    .ok { background: var(--ok); }
+    .ic .dot { position: absolute; right: -6px; bottom: -4px; }
+    .ok, .active { background: var(--ok); }
     .warn { background: var(--warn); }
     .err { background: var(--err); }
-    .active { background: var(--accent-color); }
-    .unknown { background: var(--muted); }
+    .event { background: var(--event); }
+    .neutral, .unknown { background: var(--neutral); }
     .ht { min-width: 0; line-height: 1.25; }
     .ht div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .sub { font-size: .78em; color: var(--muted); }
+    .sub { font-size: 11px; color: var(--muted); }
     .head .inline-dot { display: none; }
-    .titled .head { gap: .45em; }
+    .titled .head { gap: 6px; }
     .titled .head .ic, .titled .head .name { display: none; }
     .titled .head .inline-dot { display: inline-block; }
 
-    .alert { display: flex; gap: .5em; align-items: center; font-size: .82em; color: var(--err-text); line-height: 1.3; flex: none; }
+    .alert { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--err-text); line-height: 1.3; flex: none; }
     .alert span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    .kpis { display: flex; gap: .55em; flex: none; }
-    .kpi { flex: 1 1 0; min-width: 0; line-height: 1.15; }
-    .kpi .v { font-size: 1.45em; white-space: nowrap; }
-    .kpi .v small { font-size: .55em; color: var(--muted); }
-    .kpi .v i { font-size: .6em; color: var(--accent-color); margin-left: .2em; }
-    .kpi .l { font-size: .74em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Key figures: label on top in small capitals, value below */
+    .kpis { display: flex; gap: 8px; flex: none; }
+    .kpi { flex: 1 1 0; min-width: 0; line-height: 1.2; }
+    .kpi .l, .sect .cap { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi .v { font-size: 20px; white-space: nowrap; margin-top: 2px; }
+    .kpi .v small { font-size: 11px; color: var(--muted); }
+    .kpi .v i { font-size: 12px; color: var(--ok-text); margin-left: 3px; }
     .txtwarn { color: var(--warn-text); }
     .txterr { color: var(--err-text); }
     .txtok { color: var(--ok-text); }
 
+    /* Action buttons: 30 px with 16 px icons, neutral; the main action in the accent color */
     .btnrow { display: flex; gap: 6px; flex: none; min-width: 0; flex-wrap: wrap; }
-    .btn { border: 0; border-radius: 8px; padding: .5em .75em; font: inherit; font-size: .85em; background: var(--track); color: var(--content-color); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: .45em; min-width: 0; }
-    .btn i { color: var(--accent-color); }
+    .btn { height: 30px; border: 0; border-radius: 6px; padding: 0 10px; font: inherit; font-size: 11px; line-height: 1; background: var(--neutral-bg); color: var(--content-color); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+    .btn i { font-size: 16px; color: inherit; }
     .btn.primary { background: var(--accent-color); color: var(--on-accent); }
-    .btn.primary i { color: var(--on-accent); }
     .btn.grow { flex: 1 1 auto; }
     .btn.busy { opacity: .6; }
-    .btn[disabled] { opacity: .45; cursor: default; }
+    .btn[disabled] { opacity: .3; cursor: default; }
     .btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .narrow .btn .lbl { display: none; }
 
-    .sect { display: flex; flex-direction: column; gap: .35em; flex: none; min-width: 0; }
-    .sect .cap { font-size: .74em; color: var(--muted); }
+    /* Chips: 22 px, radius 6 px, 11 px; selected = accent, not selected = accent tint, actions neutral */
+    .sect { display: flex; flex-direction: column; gap: 5px; flex: none; min-width: 0; }
     .chips { display: flex; gap: 5px; flex-wrap: wrap; }
-    .chip { font-size: .78em; padding: 3px 9px; border-radius: 11px; background: var(--track); white-space: nowrap; border: 0; color: var(--content-color); font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: .4em; }
+    .chip { height: 22px; padding: 0 8px; border-radius: 6px; font: inherit; font-size: 11px; line-height: 1; background: var(--tint-bg); color: var(--tint-text); white-space: nowrap; border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
     .chip.on { background: var(--accent-color); color: var(--on-accent); }
+    .chip.act { background: var(--neutral-bg); color: var(--content-color); }
     .chip .sw { width: 8px; height: 8px; border-radius: 50%; background: var(--rc, var(--muted)); flex: none; }
 
-    .bars { display: grid; grid-template-columns: 1fr 1fr; gap: .45em 1em; flex: none; }
+    /* Consumables: remaining life is a measured value, normal = OK color */
+    .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; flex: none; }
     .narrow .bars { grid-template-columns: 1fr; }
     .barx { min-width: 0; }
-    .barx .r { display: flex; justify-content: space-between; gap: .5em; font-size: .76em; line-height: 1.35; color: var(--muted); }
-    .barx .r span { white-space: nowrap; }
-    .barx .r span:last-child { color: var(--content-color); }
+    .barx .r { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; line-height: 1.35; color: var(--muted); }
+    .barx .r span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .barx .r span:last-child { color: var(--content-color); flex: none; }
     .track { height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; margin-top: 2px; }
-    .track i { display: block; height: 100%; background: var(--accent-color); border-radius: 3px; }
+    .track i { display: block; height: 100%; background: var(--ok); border-radius: 3px; }
     .track i.warn { background: var(--warn); }
     .track i.err { background: var(--err); }
 
     /* Map with one button per room in the center of the room */
     .mapin { position: relative; }
     .mapin img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
-    .room { position: absolute; transform: translate(-50%, -50%); border: 0; border-radius: 11px; padding: 3px 8px 3px 6px; font: inherit; font-size: .72em; line-height: 1.2; background: var(--chipbg); color: var(--content-color); cursor: pointer; display: inline-flex; align-items: center; gap: .35em; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); max-width: 40%; }
+    .room { position: absolute; transform: translate(-50%, -50%); height: 22px; border: 0; border-radius: 6px; padding: 0 8px 0 6px; font: inherit; font-size: 11px; line-height: 1; background: var(--tint-solid); color: var(--tint-text); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; max-width: 40%; }
     .room span { overflow: hidden; text-overflow: ellipsis; }
-    .room i { font-size: .95em; color: var(--rc, var(--muted)); }
+    .room i { font-size: 11px; color: var(--rc, var(--muted)); }
     .room.on { background: var(--accent-color); color: var(--on-accent); }
     .room.on i { color: var(--on-accent); }
 
-    .foot { margin-top: auto; display: flex; gap: .85em; align-items: center; font-size: .76em; color: var(--muted); white-space: nowrap; overflow: hidden; flex: none; }
+    @media (hover: hover) {
+        .btn:not(.primary):not([disabled]):not(.busy):hover, .chip.act:hover { background: var(--neutral-hover); }
+        .chip:not(.on):not(.act):hover { background: var(--tint-hover); }
+        .room:not(.on):hover { background: var(--tint-solid-hover); }
+    }
+
+    .foot { margin-top: auto; display: flex; gap: 12px; align-items: center; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; flex: none; }
     .foot span { display: inline-flex; align-items: center; gap: 4px; }
-    .empty { margin: auto; text-align: center; color: var(--muted); font-size: .9em; padding: 0 1em; }
+    .empty { margin: auto; text-align: center; color: var(--muted); font-size: 13px; padding: 0 14px; }
 </style>
 
 <div id="t"></div>
@@ -129,10 +144,11 @@
     if (padTop >= 40) {
         document.body.classList.add('titled');
     }
+    // Fallback for --on-accent-color, which older visualizations do not provide
     const accent = (params.get('accentcolor') || '00cdab').padStart(6, '0');
     const accentValue = parseInt(accent, 16);
     const luminance = (.299 * (accentValue >> 16) + .587 * (accentValue >> 8 & 255) + .114 * (accentValue & 255)) / 255;
-    document.documentElement.style.setProperty('--on-accent', luminance > .5 ? '#101114' : '#ffffff');
+    document.documentElement.style.setProperty('--on-accent-calc', luminance > .5 ? '#101114' : '#ffffff');
 
     const T = (text) => (typeof translate === 'function' ? translate(text) : text);
     // Names come from the Roborock app and must never be interpreted as markup.
@@ -173,7 +189,7 @@
             [`${num(s.cleanArea, 1)}<small> m²</small>`, T('Area'), ''],
             [`${duration(s.cleanTime)}<small> ${Number(s.cleanTime) >= 3600 ? 'h' : 'min'}</small>`, T('Duration'), 'wide-only']
         ];
-        return `<div class="kpis">${items.map(([v, l, cls]) => `<div class="kpi ${cls}"><div class="v">${v}</div><div class="l">${E(l)}</div></div>`).join('')}</div>`;
+        return `<div class="kpis">${items.map(([v, l, cls]) => `<div class="kpi ${cls}"><div class="l">${E(l)}</div><div class="v">${v}</div></div>`).join('')}</div>`;
     }
 
     function controls(s) {
@@ -213,11 +229,12 @@
         return html + '</div></div>';
     }
 
-    function chipSection(caption, items, attribute, current, p) {
+    // Selection (cleaning mode, map) or actions without a state (programs: cls "act")
+    function chipSection(caption, items, attribute, current, p, cls = '') {
         if (!items || !items.length) {
             return '';
         }
-        return `<div class="sect" data-p="${p}"><div class="cap">${E(caption)}</div><div class="chips">${items.map((item) => `<button class="chip ${current !== undefined && String(item.v) === String(current) ? 'on' : ''}" ${attribute}="${E(item.v)}">${E(item.t)}</button>`).join('')}</div></div>`;
+        return `<div class="sect" data-p="${p}"><div class="cap">${E(caption)}</div><div class="chips">${items.map((item) => `<button class="chip ${cls} ${current !== undefined && String(item.v) === String(current) ? 'on' : ''}" ${attribute}="${E(item.v)}">${E(item.t)}</button>`).join('')}</div></div>`;
     }
 
     function consumables(s) {
@@ -253,7 +270,7 @@
                 html += chipSection(T('Map'), s.maps, 'data-map', s.map, 5);
             }
         }
-        html += chipSection(T('Programs'), s.programs, 'data-prog', undefined, 4);
+        html += chipSection(T('Programs'), s.programs, 'data-prog', undefined, 4, 'act');
         html += consumables(s);
         return `<div class="panel">${html}${foot(s)}</div>`;
     }

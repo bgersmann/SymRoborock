@@ -1,5 +1,18 @@
 # Changelog
 
+## Unveröffentlicht
+
+**Geändert:**
+
+- Die Kachel folgt dem Design-Leitfaden von WwxTileVisu (nur das Erscheinungsbild, Bedienung und Inhalte bleiben gleich):
+  - Statusfarben zeigen den Zustand: Reinigung grün, Pause gelb, Fehler rot, Ruhe bzw. Station neutral (bisher Reinigung in
+    der Akzentfarbe und Station grün). Verschleißteile im Normalbereich grün, das Lade-Symbol grün.
+  - Kennzahlen und Abschnitte mit Beschriftung oben in kleinen Großbuchstaben, Wert darunter.
+  - Knöpfe 30 px hoch mit 16-px-Symbolen; reine Aktionen neutral, auch ihre Symbole. Chips und Raumknöpfe 22 px hoch mit
+    Radius 6 px; nicht gewählt in getönter Akzentfarbe statt grau. Programme sind Aktionen und daher neutral.
+  - Keine Schatten mehr, Größen in px, Text auf der Akzentfarbe nach `--on-accent-color` der Visualisierung.
+- Ein unveränderter Zustand wird nicht erneut an die Visualisierung gesendet.
+
 ## Version 1.2.3 Build 7 (2026-12-06)
 
 **Geändert:**
