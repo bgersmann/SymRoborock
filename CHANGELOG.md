@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## Version 1.2.4 Build 8 (2026-12-13)
 
 **Geändert:**
 
